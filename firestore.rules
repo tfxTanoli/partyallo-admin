@@ -104,6 +104,21 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == userId;
     }
 
+    // ---- Apple Calendar sync (admins only) ---------------------------------
+    // Add to partyallo-admin/firestore.rules, above "Default deny". Never deploy
+    // the PWA's own firestore.rules: it would let crew change their own role.
+    // The sync itself writes with a service account, which rules do not govern.
+    match /calendarImports/{key} {
+      allow read: if isAdmin();
+    }
+    match /calendarSync/{docId} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && docId == 'config';
+    }
+    match /calendarDecisions/{key} {
+      allow read, write: if isAdmin();
+    }
+
     // ---- Default deny ------------------------------------------------------
     match /{document=**} {
       allow read, write: if false;
