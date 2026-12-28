@@ -1,8 +1,12 @@
 rules_version = '2';
 
-// PartyAllo — Firestore rules covering BOTH the crew PWA and this admin console.
+// PartyAllo — ALL Firestore rules in one file: the crew PWA, the admin console,
+// the Apple Calendar sync and the WhatsApp AI assistant.
 //
-// Deploy from this directory with:
+// The same file lives in partyallo-pwa/firestore.rules and
+// partyallo-admin/firestore.rules; keep the two identical. To go live, either
+// paste the whole file in Firebase console > Firestore Database > Rules and
+// Publish, or from partyallo-admin run:
 //   firebase deploy --only firestore:rules --project partyallo-event-packing
 //
 // Design:
@@ -105,8 +109,6 @@ service cloud.firestore {
     }
 
     // ---- Apple Calendar sync (admins only) ---------------------------------
-    // Add to partyallo-admin/firestore.rules, above "Default deny". Never deploy
-    // the PWA's own firestore.rules: it would let crew change their own role.
     // The sync itself writes with a service account, which rules do not govern.
     match /calendarImports/{key} {
       allow read: if isAdmin();
@@ -117,6 +119,59 @@ service cloud.firestore {
     }
     match /calendarDecisions/{key} {
       allow read, write: if isAdmin();
+    }
+
+    // ---- WhatsApp AI assistant (admins only) -------------------------------
+    // The server writes everything else with a service account, which rules do
+    // not govern. Customer chats hold personal details, so crew cannot read them.
+    match /aiConversations/{conversationId} {
+      allow read: if isAdmin();
+      // Staff take a chat over from the AI or hand it back, clear the "needs
+      // staff" flag, and stop or allow follow-ups. Nothing else, so the lead and
+      // history stay the server's.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['mode', 'needsStaff', 'needsStaffReason', 'handoff', 'updatedAt', 'followUpsOff', 'followUpsOffBy'])
+        && request.resource.data.mode in ['ai', 'staff']
+        && (!('followUpsOff' in request.resource.data) || request.resource.data.followUpsOff is bool)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['followUpsOff', 'followUpsOffBy'])
+            || request.resource.data.followUpsOffBy == request.auth.uid);
+
+      match /messages/{messageId} {
+        allow read: if isAdmin();
+      }
+    }
+    match /aiQuotes/{quoteId} {
+      allow read: if isAdmin();
+      // Approve or reject a draft once, in your own name. The amounts cannot change.
+      allow update: if isAdmin()
+        && resource.data.status == 'draft'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'decidedAt', 'decidedBy', 'staffNote'])
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.decidedBy == request.auth.uid;
+    }
+    match /aiFollowUps/{followUpId} {
+      allow read: if isAdmin();
+      // Skip a waiting (or failed) follow-up, in your own name. Sending goes through the server.
+      allow update: if isAdmin()
+        && resource.data.status in ['waiting', 'failed']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt', 'decidedBy'])
+        && request.resource.data.status == 'skipped'
+        && request.resource.data.decidedBy == request.auth.uid;
+    }
+    match /aiConfig/{docId} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && docId in ['priceTable', 'knowledge'];
+      // The on/off switch: only the mode, who changed it and when.
+      allow create, update: if isAdmin() && docId == 'settings'
+        && request.resource.data.keys().hasOnly(['mode', 'updatedAt', 'updatedBy'])
+        && request.resource.data.mode in ['off', 'live']
+        && request.resource.data.updatedBy == request.auth.uid;
+      // Follow-up timing and wording; the server checks the rest before using it.
+      allow create, update: if isAdmin() && docId == 'followUps'
+        && request.resource.data.mode in ['off', 'review', 'auto']
+        && request.resource.data.updatedBy == request.auth.uid;
     }
 
     // ---- Default deny ------------------------------------------------------
