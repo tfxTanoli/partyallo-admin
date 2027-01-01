@@ -163,10 +163,12 @@ service cloud.firestore {
     match /aiConfig/{docId} {
       allow read: if isAdmin();
       allow write: if isAdmin() && docId in ['priceTable', 'knowledge'];
-      // The on/off switch: only the mode, who changed it and when.
+      // The on/off switch: only the mode, the test numbers, who changed it and when.
       allow create, update: if isAdmin() && docId == 'settings'
-        && request.resource.data.keys().hasOnly(['mode', 'updatedAt', 'updatedBy'])
-        && request.resource.data.mode in ['off', 'live']
+        && request.resource.data.keys().hasOnly(['mode', 'testNumbers', 'updatedAt', 'updatedBy'])
+        && request.resource.data.mode in ['off', 'test', 'live']
+        && (!('testNumbers' in request.resource.data)
+            || (request.resource.data.testNumbers is list && request.resource.data.testNumbers.size() <= 10))
         && request.resource.data.updatedBy == request.auth.uid;
       // Follow-up timing and wording; the server checks the rest before using it.
       allow create, update: if isAdmin() && docId == 'followUps'
