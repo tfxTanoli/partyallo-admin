@@ -120,6 +120,11 @@ service cloud.firestore {
     match /calendarDecisions/{key} {
       allow read, write: if isAdmin();
     }
+    // Booked events from the app's invoices, waiting for the sync to add them to
+    // Apple Calendar. Written by the server and the sync only; admins see the status.
+    match /calendarWrites/{quoteId} {
+      allow read: if isAdmin();
+    }
 
     // ---- WhatsApp AI assistant (admins only) -------------------------------
     // The server writes everything else with a service account, which rules do
